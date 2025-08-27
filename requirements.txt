@@ -1,0 +1,16 @@
+fastapi
+uvicorn
+pydantic
+python-dotenv
+sqlalchemy
+alembic
+email-validator
+pillow
+numpy
+python-multipart
+insightface
+onnxruntime
+psycopg[binary]
+pgvector
+pydantic-settings
+# // face-analysis - while storing face extract face and store vector embeddings.

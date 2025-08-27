@@ -1,45 +1,124 @@
-**Edit a file, create a new file, and clone from Bitbucket in under 2 minutes**
+# FastAPI Boilerplate
 
-When you're done, you can delete the content in this README and update the file with details for others getting started with your repository.
+Production-ready FastAPI boilerplate inspired by Node.js/Express.js.
 
-*We recommend that you open this README in another tab as you perform the tasks below. You can [watch our video](https://youtu.be/0ocf7u76WSo) for a full demo of all the steps in this tutorial. Open the video in a new tab to avoid leaving Bitbucket.*
+## Features
+- FastAPI for API framework
+- SQLAlchemy ORM
+- Alembic migrations
+- JWT authentication (to be added)
+- Role-based authorization (to be added)
+- Centralized error handling
+- Logging
+- Request validation
+- Automatic API docs (Swagger/OpenAPI)
+- Environment config with `.env`
 
----
+## Project Structure
+```
+app/
+├── config/
+├── controllers/
+├── db/
+│   ├── config/
+│   ├── migrations/
+│   ├── models/
+│   └── seeders/
+├── docs/
+├── middlewares/
+├── routes/
+├── services/
+├── utils/
+├── validations/
+├── main.py
+```
 
-## Edit a file
+## Getting Started
 
-You’ll start by editing this README file to learn how to edit a file in Bitbucket.
+### 1. Clone the repository
+```sh
+git clone <your-repo-url>
+cd fastapi-boilerplate
+```
 
-1. Click **Source** on the left side.
-2. Click the README.md link from the list of files.
-3. Click the **Edit** button.
-4. Delete the following text: *Delete this line to make a change to the README from Bitbucket.*
-5. After making your change, click **Commit** and then **Commit** again in the dialog. The commit page will open and you’ll see the change you just made.
-6. Go back to the **Source** page.
+### 2. Create and activate a virtual environment
+```sh
+python -m venv .venv
+.venv\Scripts\activate  # On Windows
+source .venv/bin/activate  # On Linux/Mac
+```
 
----
+### 3. Install dependencies
+```sh
+pip install -r requirements.txt
+```
 
-## Create a file
+### 4. Copy and update environment variables
+```sh
+cp .env.example .env  # Or manually create .env
+```
 
-Next, you’ll add a new file to this repository.
+### 5. Run database migrations (Alembic)
+#### Create a new migration file (autogenerate from models)
+```sh
+alembic revision --autogenerate -m "create users table"
+```
+#### Apply migrations to the database
+```sh
+alembic upgrade head
+```
 
-1. Click the **New file** button at the top of the **Source** page.
-2. Give the file a filename of **contributors.txt**.
-3. Enter your name in the empty file space.
-4. Click **Commit** and then **Commit** again in the dialog.
-5. Go back to the **Source** page.
+### 6. Start the development server
+You can use the provided shortcut script:
 
-Before you move on, go ahead and explore the repository. You've already seen the **Source** page, but check out the **Commits**, **Branches**, and **Settings** pages.
+#### On Windows (PowerShell)
+```sh
+./run_dev.ps1
+```
+#### On Linux/Mac
+```sh
+./run_dev.sh
+```
+Or run manually:
+```sh
+python -m uvicorn app.main:app --reload
+```
 
----
+### 7. API Docs
+Visit [http://localhost:8000/docs](http://localhost:8000/docs) for interactive API documentation.
 
-## Clone a repository
+### 4. Copy and update environment variables
+```sh
+cp .env.example .env  # Or manually create .env
+```
 
-Use these steps to clone from SourceTree, our client for using the repository command-line free. Cloning allows you to work on your files locally. If you don't yet have SourceTree, [download and install first](https://www.sourcetreeapp.com/). If you prefer to clone from the command line, see [Clone a repository](https://confluence.atlassian.com/x/4whODQ).
+### 5. Run database migrations (if using Alembic)
+```sh
+alembic upgrade head
+```
 
-1. You’ll see the clone button under the **Source** heading. Click that button.
-2. Now click **Check out in SourceTree**. You may need to create a SourceTree account or log in.
-3. When you see the **Clone New** dialog in SourceTree, update the destination path and name if you’d like to and then click **Clone**.
-4. Open the directory you just created to see your repository’s files.
+### 6. Start the development server
+You can use the provided shortcut script:
 
-Now that you're more familiar with your Bitbucket repository, go ahead and add a new file locally. You can [push your change back to Bitbucket with SourceTree](https://confluence.atlassian.com/x/iqyBMg), or you can [add, commit,](https://confluence.atlassian.com/x/8QhODQ) and [push from the command line](https://confluence.atlassian.com/x/NQ0zDQ).
+#### On Windows (PowerShell)
+```sh
+./run_dev.ps1
+```
+#### On Linux/Mac
+```sh
+./run_dev.sh
+```
+Or run manually:
+```sh
+python -m uvicorn app.main:app --reload
+```
+
+### 7. API Docs
+Visit [http://localhost:8000/docs](http://localhost:8000/docs) for interactive API documentation.
+
+## Scripts
+- `./run_dev.ps1` (Windows): Starts the FastAPI server in development mode
+- `run_dev.sh` (Linux/Mac): Starts the FastAPI server in development mode
+
+## License
+MIT
