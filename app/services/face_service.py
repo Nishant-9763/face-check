@@ -1,72 +1,144 @@
 import numpy as np
-from fastapi import HTTPException
-from app.db.config.database import SessionLocal
+from fastapi import HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
 from app.db.models.user import User
 from app.db.models.user_face import UserFace
 from app.utils.face_utils import load_image_rgb, extract_embedding, cosine_distance
 from app.validations.face import CreateUserIn, VerifyOut, IdentifyOut, IdentifyCandidate
 
 class FaceService:
-    def create_user(self, payload: CreateUserIn):
-        db = SessionLocal()
-        db_user = db.query(User).filter(User.id == payload.external_id).first()
-        if db_user:
-            db_user.display_name = payload.display_name
-        else:
-            db_user = User(external_id=payload.external_id, display_name=payload.display_name)
-            db.add(db_user)
-        db.commit()
-        db.refresh(db_user)
-        result = {"id": db_user.id, "external_id": db_user.external_id, "display_name": db_user.display_name}
-        db.close()
-        return result
+    async  def create_user(self, payload: CreateUserIn, db: AsyncSession):
+        """
+        Creates or updates a user using a non-blocking async DB session.
+        """
+        # Asynchronously query the database
+        result = await db.execute(select(User).filter(User.id == payload.external_id))
+        db_user = result.scalars().first()
 
-    def register_face(self, external_id: str, file, source: str = "unknown"):
-        img_bytes = file.file.read()
-        img_rgb = load_image_rgb(img_bytes)
-        emb = extract_embedding(img_rgb)
-        db = SessionLocal()
-        user = db.query(User).filter(User.id == external_id).first()
+        if db_user:
+                db_user.display_name = payload.display_name
+        else:
+                db_user = User(id=payload.external_id, display_name=payload.display_name)
+                db.add(db_user)
+        await db.commit()
+        await db.refresh(db_user)
+            
+        return {"id": db_user.id, "external_id": db_user.external_id, "display_name": db_user.display_name}
+
+    async def register_face(self, external_id: str, file: UploadFile, db: AsyncSession, source: str = "unknown"):
+        """
+        Registers a face by running blocking tasks in a thread pool
+        and using an async DB session.
+        """
+        # 1. Asynchronously read the file contents
+        img_bytes = await file.read()
+
+        # 2. Run CPU-heavy image processing in a thread pool
+        def _process_image():
+            img_rgb = load_image_rgb(img_bytes)
+            return extract_embedding(img_rgb)
+        
+        emb = await run_in_threadpool(_process_image)
+        external_id = int(external_id) 
+        # 3. Asynchronously query the database
+        result = await db.execute(select(User).filter(User.id == external_id))
+        user = result.scalars().first()
         if not user:
-            db.close()
-            raise HTTPException(status_code=404, detail="User not found. Create the user first at /users")
+            raise HTTPException(status_code=404, detail="User not found. Create the user first.")
+
         db_face = UserFace(user_id=user.id, embedding=emb.tolist(), source=source)
         db.add(db_face)
-        db.commit()
-        db.refresh(db_face)
-        result = {"status": "registered", "user_id": user.id, "face_id": db_face.id}
-        db.close()
-        return result
+        await db.commit()
+        await db.refresh(db_face)
 
-    def verify_face(self, external_id: str, file):
-        img_bytes = file.file.read()
-        img_rgb = load_image_rgb(img_bytes)
-        probe = extract_embedding(img_rgb)
-        db = SessionLocal()
-        user = db.query(User).filter(User.id == external_id).first()
+        return {"status": "registered", "user_id": user.id, "face_id": db_face.id}
+
+    async def verify_face(self, external_id: str, file: UploadFile, db: AsyncSession):
+        """
+        Verifies a face using the non-blocking pattern and returns user name.
+        """
+        img_bytes = await file.read()
+
+        def _process_image():
+            img_rgb = load_image_rgb(img_bytes)
+            return extract_embedding(img_rgb)
+        
+        probe_embedding = await run_in_threadpool(_process_image)
+        try:
+            external_id_int = int(external_id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid user id. Must be an integer.")
+
+        # Fetch user
+        user_result = await db.execute(select(User).filter(User.id == external_id_int))
+        user = user_result.scalars().first()
         if not user:
-            db.close()
-            raise HTTPException(status_code=404, detail="User not found")
-        faces = db.query(UserFace).filter(UserFace.user_id == user.id).all()
-        db.close()
-        if not faces:
-            raise HTTPException(status_code=404, detail="No reference faces found for this user")
-        dists = [cosine_distance(probe, np.array(face.embedding, dtype=np.float32)) for face in faces]
-        best = min(dists)
-        threshold = 0.38  # You can load from settings
-        return VerifyOut(match=best <= threshold, distance=best, threshold=threshold)
+            raise HTTPException(status_code=404, detail="User not found.")
 
-    def identify_face(self, file):
-        img_bytes = file.file.read()
-        img_rgb = load_image_rgb(img_bytes)
-        probe = extract_embedding(img_rgb)
-        db = SessionLocal()
-        faces = db.query(UserFace).all()
-        db.close()
-        candidates = []
-        for face in faces:
-            dist = cosine_distance(probe, np.array(face.embedding, dtype=np.float32))
-            if dist <= 0.42:  # You can load from settings
-                candidates.append(IdentifyCandidate(user_id=face.user_id, external_id=None, display_name=None, distance=dist))
-        candidates.sort(key=lambda x: x.distance)
-        return IdentifyOut(candidates=candidates)
+        # Asynchronously fetch user faces
+        result = await db.execute(select(UserFace).join(User).filter(User.id == external_id_int))
+        faces = result.scalars().all()
+        if not faces:
+            raise HTTPException(status_code=404, detail="No reference faces found for this user.")
+
+        # Distance calculation is CPU-bound, run in threadpool
+        def _calculate_distances():
+            dists = [cosine_distance(probe_embedding, np.array(face.embedding, dtype=np.float32)) for face in faces]
+            return min(dists)
+
+        best_distance = await run_in_threadpool(_calculate_distances)
+        threshold = 0.42
+        return VerifyOut(
+                match=best_distance <= threshold,
+                # distance=best_distance,
+                threshold=threshold,
+                user_name=user.name
+            )
+
+    async def identify_face(self, file: UploadFile, db: AsyncSession):
+        """
+        Identifies a face.
+        NOTE: This approach does NOT scale. For production, use a vector database
+        or a library like FAISS instead of querying all faces.
+        """
+        img_bytes = await file.read()
+
+        def _process_image():
+            img_rgb = load_image_rgb(img_bytes)
+            return extract_embedding(img_rgb)
+            
+        probe_embedding = await run_in_threadpool(_process_image)
+        
+        # Fetching all faces is a major scalability bottleneck!
+        result = await db.execute(select(UserFace))
+        all_faces = result.scalars().all()
+
+        # Fetch all users referenced by faces
+        user_ids = {face.user_id for face in all_faces}
+        users_result = await db.execute(select(User).filter(User.id.in_(user_ids)))
+        users = users_result.scalars().all()
+        user_map = {user.id: user for user in users}
+
+        def _find_candidates():
+            candidates = []
+            threshold = 0.42
+            for face in all_faces:
+                dist = cosine_distance(probe_embedding, np.array(face.embedding, dtype=np.float32))
+                if dist <= threshold:
+                    user = user_map.get(face.user_id)
+                    external_id = user.external_id if user and hasattr(user, "external_id") else None
+                    display_name = user.name if user and hasattr(user, "name") else None
+                    candidates.append(IdentifyCandidate(
+                        user_id=face.user_id,
+                        external_id=external_id,
+                        display_name=display_name,
+                        distance=dist
+                    ))
+            candidates.sort(key=lambda x: x.distance)
+            return candidates
+
+        candidates = await run_in_threadpool(_find_candidates)
+        best_candidate = candidates[0] if candidates else None
+        return IdentifyOut(candidate=best_candidate)

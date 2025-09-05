@@ -4,14 +4,14 @@ from app.validations.face import CreateUserIn, VerifyOut, IdentifyOut
 
 face_service = FaceService()
 
-def create_user(payload: CreateUserIn):
-    return face_service.create_user(payload)
+async def create_user(payload: CreateUserIn, db):
+    return await face_service.create_user(payload, db)
 
-def register_face(external_id: str, file: UploadFile, source: str = "unknown"):
-    return face_service.register_face(external_id, file, source)
+async def register_face(external_id: str, file: UploadFile, db, source: str = "unknown"):
+    return await face_service.register_face(external_id, file, db, source)
 
-def verify_face(external_id: str, file: UploadFile):
-    return face_service.verify_face(external_id, file)
+async def verify_face(external_id: str, file: UploadFile, db):
+    return await face_service.verify_face(external_id, file, db)
 
-def identify_face(file: UploadFile):
-    return face_service.identify_face(file)
+async def identify_face(file: UploadFile, db):
+    return await face_service.identify_face(file, db)

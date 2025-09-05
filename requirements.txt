@@ -13,4 +13,11 @@ onnxruntime
 psycopg[binary]
 pgvector
 pydantic-settings
-# // face-analysis - while storing face extract face and store vector embeddings.
+# Additional packages used in codebase
+typing-extensions
+Pillow
+psycopg2-binary
+python-multipart
+anyio
+# For face analysis and vector DB (commented for optional use)
+# faiss-cpu
