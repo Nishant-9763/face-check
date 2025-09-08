@@ -140,5 +140,21 @@ class FaceService:
             return candidates
 
         candidates = await run_in_threadpool(_find_candidates)
+        from app.db.models.identification_log import IdentificationLog
         best_candidate = candidates[0] if candidates else None
+        # Log only if a candidate is found, else log with nulls
+        if best_candidate:
+            log = IdentificationLog(
+                user_id=best_candidate.user_id,
+                name=best_candidate.display_name,
+                distance=best_candidate.distance
+            )
+        else:
+            log = IdentificationLog(
+                user_id=None,
+                name=None,
+                distance=None
+            )
+        db.add(log)
+        await db.commit()
         return IdentifyOut(candidate=best_candidate)
