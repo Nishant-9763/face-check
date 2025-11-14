@@ -130,11 +130,14 @@ class FaceService:
                     user = user_map.get(face.user_id)
                     external_id = user.external_id if user and hasattr(user, "external_id") else None
                     display_name = user.name if user and hasattr(user, "name") else None
+                    similarity = 1 - dist
+                    match_percentage = round(similarity * 100, 2)
                     candidates.append(IdentifyCandidate(
                         user_id=face.user_id,
                         external_id=external_id,
                         display_name=display_name,
-                        distance=dist
+                        distance=dist,
+                        match_percentage=match_percentage
                     ))
             candidates.sort(key=lambda x: x.distance)
             return candidates
@@ -149,12 +152,12 @@ class FaceService:
                 name=best_candidate.display_name,
                 distance=best_candidate.distance
             )
-        else:
-            log = IdentificationLog(
-                user_id=None,
-                name=None,
-                distance=None
-            )
+        # else:
+        #     log = IdentificationLog(
+        #         user_id=None,
+        #         name=None,
+        #         distance=None
+        #     )
         db.add(log)
         await db.commit()
         return IdentifyOut(candidate=best_candidate)

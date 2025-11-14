@@ -18,6 +18,7 @@ class IdentifyCandidate(BaseModel):
     external_id: Optional[str]
     display_name: Optional[str]
     distance: float
+    match_percentage: float
 
 class IdentifyOut(BaseModel):
     candidate: Optional[IdentifyCandidate]
