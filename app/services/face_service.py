@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from app.db.models.user import User
 from app.db.models.user_face import UserFace
+from app.db.models.user_map_profile import UserMapProfile
 from app.utils.face_utils import load_image_rgb, extract_embedding, cosine_distance
 from app.validations.face import CreateUserIn, VerifyOut, IdentifyOut, IdentifyCandidate
 
@@ -27,33 +28,35 @@ class FaceService:
             
         return {"id": db_user.id, "external_id": db_user.external_id, "display_name": db_user.display_name}
 
-    async def register_face(self, external_id: str, file: UploadFile, db: AsyncSession, source: str = "unknown"):
+    async def register_face(self, external_id: str, files: dict[str, UploadFile]):
         """
-        Registers a face by running blocking tasks in a thread pool
-        and using an async DB session.
+        Generates face embeddings/vectors for multiple files without saving to the database.
+        No database connection or user validation is performed.
         """
-        # 1. Asynchronously read the file contents
-        img_bytes = await file.read()
-
-        # 2. Run CPU-heavy image processing in a thread pool
-        def _process_image():
-            img_rgb = load_image_rgb(img_bytes)
-            return extract_embedding(img_rgb)
+        print(f"DEBUG: register_face called for external_id={external_id} with files={list(files.keys())}")
         
-        emb = await run_in_threadpool(_process_image)
-        external_id = int(external_id) 
-        # 3. Asynchronously query the database
-        result = await db.execute(select(User).filter(User.id == external_id))
-        user = result.scalars().first()
-        if not user:
-            raise HTTPException(status_code=404, detail="User not found. Create the user first.")
+        # We just pass the external_id through to the response
+        response = {
+            "status": "processed", 
+            "user_id": external_id, 
+        }
 
-        db_face = UserFace(user_id=user.id, embedding=emb.tolist(), source=source)
-        db.add(db_face)
-        await db.commit()
-        await db.refresh(db_face)
+        # 2. Process each file
+        for source, file in files.items():
+            print(f"DEBUG: Processing file for source: {source}")
+            img_bytes = await file.read()
 
-        return {"status": "registered", "user_id": user.id, "face_id": db_face.id}
+            # Run CPU-heavy image processing in a thread pool
+            def _process_image(bytes_content):
+                img_rgb = load_image_rgb(bytes_content)
+                return extract_embedding(img_rgb)
+            
+            emb = await run_in_threadpool(_process_image, img_bytes)
+            
+            print(f"DEBUG: Generated vector for source {source}: shape={emb.shape}, first_5={emb[:5]}")
+            
+            response[source] = emb.tolist()
+        return response
 
     async def verify_face(self, external_id: str, file: UploadFile, db: AsyncSession):
         """
@@ -97,13 +100,11 @@ class FaceService:
                 user_name=user.name
             )
 
-    async def identify_face(self, file: UploadFile, db: AsyncSession):
+    async def identify_face(self, image: UploadFile, db: AsyncSession):
         """
-        Identifies a face.
-        NOTE: This approach does NOT scale. For production, use a vector database
-        or a library like FAISS instead of querying all faces.
+        Identifies a face by comparing with vectors in user_map_profile.
         """
-        img_bytes = await file.read()
+        img_bytes = await image.read()
 
         def _process_image():
             img_rgb = load_image_rgb(img_bytes)
@@ -111,31 +112,24 @@ class FaceService:
             
         probe_embedding = await run_in_threadpool(_process_image)
         
-        # Fetching all faces is a major scalability bottleneck!
-        result = await db.execute(select(UserFace))
-        all_faces = result.scalars().all()
-
-        # Fetch all users referenced by faces
-        user_ids = {face.user_id for face in all_faces}
-        users_result = await db.execute(select(User).filter(User.id.in_(user_ids)))
-        users = users_result.scalars().all()
-        user_map = {user.id: user for user in users}
+        # Fetch all profiles from UserMapProfile
+        result = await db.execute(select(UserMapProfile))
+        all_profiles = result.scalars().all()
 
         def _find_candidates():
             candidates = []
             threshold = 0.42
-            for face in all_faces:
-                dist = cosine_distance(probe_embedding, np.array(face.embedding, dtype=np.float32))
+            for profile in all_profiles:
+                if profile.face_vector is None:
+                    continue
+                dist = cosine_distance(probe_embedding, np.array(profile.face_vector, dtype=np.float32))
                 if dist <= threshold:
-                    user = user_map.get(face.user_id)
-                    external_id = user.external_id if user and hasattr(user, "external_id") else None
-                    display_name = user.name if user and hasattr(user, "name") else None
                     similarity = 1 - dist
                     match_percentage = round(similarity * 100, 2)
                     candidates.append(IdentifyCandidate(
-                        user_id=face.user_id,
-                        external_id=external_id,
-                        display_name=display_name,
+                        user_id=profile.user_id,
+                        external_id=None,
+                        display_name=None,
                         distance=dist,
                         match_percentage=match_percentage
                     ))
@@ -143,21 +137,6 @@ class FaceService:
             return candidates
 
         candidates = await run_in_threadpool(_find_candidates)
-        from app.db.models.identification_log import IdentificationLog
         best_candidate = candidates[0] if candidates else None
-        # Log only if a candidate is found, else log with nulls
-        if best_candidate:
-            log = IdentificationLog(
-                user_id=best_candidate.user_id,
-                name=best_candidate.display_name,
-                distance=best_candidate.distance
-            )
-        # else:
-        #     log = IdentificationLog(
-        #         user_id=None,
-        #         name=None,
-        #         distance=None
-        #     )
-        db.add(log)
-        await db.commit()
+        
         return IdentifyOut(candidate=best_candidate)

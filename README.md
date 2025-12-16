@@ -44,11 +44,11 @@ cd fastapi-boilerplate
 ### 2. Create and activate a virtual environment
 ```sh
 python -m venv .venv
-source .venv\Scripts\activate  # On Windows  source .venv/Scripts/activate
+source .venv/Scripts/activate  # On Windows  source .venv/Scripts/activate
 source .venv/bin/activate  # On Linux/Mac
 ```
 
-### 3. Install dependencies
+### 3. Install dependencies`
 ```sh
 pip install -r requirements.txt
 ```
